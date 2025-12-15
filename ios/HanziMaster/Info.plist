@@ -27,7 +27,7 @@
       <dict>
         <key>CFBundleURLSchemes</key>
         <array>
-          <string>com.hanzimaster.app</string>
+          <string>com.isakpar.hanzimaster</string>
         </array>
       </dict>
       <dict>

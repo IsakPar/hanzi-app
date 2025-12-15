@@ -1,20 +1,18 @@
 /**
- * SpeechPracticeV2Block - Advanced speech practice with comprehensive scoring
+ * SpeechPracticeV2Block - Simple Offline Tone Scoring
  * 
- * Features:
- * - VAD quality gates (rejects noise, silence, gibberish)
- * - MFCC-based sound matching (catches random noises)
- * - Pitch contour comparison with tone scoring
- * - Rhythm matching
- * - Visual pitch overlay
- * - Unlimited retries with continue always visible
+ * Based on the PRD:
+ * - Pure pitch-based tone scoring
+ * - Pass/fail with one actionable tip
+ * - No complex breakdowns or graphs
+ * - Fast, deterministic, offline
  */
 
 import React, { useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SpeechPracticeV2BlockContent } from '../../../types/lesson';
 import { colors, spacing, borderRadius, shadows } from '../../../theme';
-import { Play, Pause, Mic, RotateCcw, CheckCircle, XCircle, AlertCircle, Volume2 } from 'lucide-react-native';
+import { Mic, RotateCcw, CheckCircle, XCircle, Volume2, Square } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   useSharedValue,
@@ -24,8 +22,7 @@ import Animated, {
   FadeIn,
 } from 'react-native-reanimated';
 
-import { useSpeechPractice, WordScore } from '../../../hooks/useSpeechPractice';
-import { PitchVisualizer } from '../PitchVisualizer';
+import { useSpeechPractice } from '../../../hooks/useSpeechPractice';
 
 interface SpeechPracticeV2BlockProps {
   data: SpeechPracticeV2BlockContent;
@@ -37,15 +34,17 @@ export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockPro
     phase,
     result,
     recordingDuration,
+    attempts,
+    error,
     playReference,
     startRecording,
     stopRecording,
-    reset,
+    retry,
   } = useSpeechPractice({
-    audioUrl: data.audioUrl,
-    audioDurationMs: data.audioDurationMs,
-    mfccUrl: data.mfccUrl,
+    text: data.text,
+    pinyin: data.pinyin,
     segments: data.segments || [],
+    audioUrl: data.audioUrl,
   });
 
   // Pulse animation when recording
@@ -55,7 +54,7 @@ export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockPro
   useEffect(() => {
     if (isRecording) {
       pulseScale.value = withRepeat(
-        withTiming(1.2, { duration: 800 }),
+        withTiming(1.3, { duration: 600 }),
         -1,
         true
       );
@@ -66,35 +65,13 @@ export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockPro
 
   const pulseStyle = useAnimatedStyle(() => ({
     transform: [{ scale: pulseScale.value }],
-    opacity: isRecording ? 0.4 : 0,
+    opacity: isRecording ? 0.3 : 0,
   }));
 
   // Format duration
   const formatDuration = (ms: number) => {
     const seconds = Math.floor(ms / 1000);
-    const minutes = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${minutes}:${secs.toString().padStart(2, '0')}`;
-  };
-
-  // Get score color
-  const getScoreColor = (score: number) => {
-    if (score >= 80) return colors.success;
-    if (score >= 60) return colors.primary;
-    if (score >= 40) return '#D97706';
-    return colors.error;
-  };
-
-  // Get grade color
-  const getGradeColor = (grade: string) => {
-    switch (grade) {
-      case 'S': return '#10B981';
-      case 'A': return colors.success;
-      case 'B': return colors.primary;
-      case 'C': return '#D97706';
-      case 'D': return '#F59E0B';
-      default: return colors.error;
-    }
+    return `${seconds}s`;
   };
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -104,9 +81,9 @@ export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockPro
   if (phase === 'loading') {
     return (
       <View style={styles.container}>
-        <View style={styles.processingContainer}>
+        <View style={styles.centerContent}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.processingText}>Preparing audio...</Text>
+          <Text style={styles.loadingText}>Preparing...</Text>
         </View>
       </View>
     );
@@ -119,9 +96,9 @@ export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockPro
   if (phase === 'processing') {
     return (
       <View style={styles.container}>
-        <View style={styles.processingContainer}>
+        <View style={styles.centerContent}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.processingText}>Analyzing pronunciation...</Text>
+          <Text style={styles.loadingText}>Checking pronunciation...</Text>
         </View>
       </View>
     );
@@ -132,564 +109,444 @@ export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockPro
   // ═══════════════════════════════════════════════════════════════════════
   
   if (phase === 'results' && result) {
-    const isHardFail = result.isHardFail;
-
     return (
-      <ScrollView style={styles.container} contentContainerStyle={styles.resultsScrollContent}>
+      <View style={styles.container}>
         <Animated.View entering={FadeIn} style={styles.resultsCard}>
-          {isHardFail ? (
-            // Hard fail (VAD/quality issue)
-            <>
-              <View style={[styles.scoreCircle, { backgroundColor: '#FEF3C7' }]}>
-                <AlertCircle size={40} color="#D97706" />
-              </View>
-              <Text style={styles.softFailTitle}>Let's try again</Text>
-              <Text style={styles.softFailMessage}>
-                {result.failReason || "We couldn't catch that clearly."}
-              </Text>
-            </>
-          ) : (
-            // Normal results
-            <>
-              {/* Grade Badge */}
-              <View style={[styles.gradeBadge, { backgroundColor: getGradeColor(result.grade) }]}>
-                <Text style={styles.gradeText}>{result.grade}</Text>
-              </View>
-              
-              {/* Overall Score */}
-              <Text style={[styles.scoreText, { color: getScoreColor(result.overall) }]}>
-                {result.overall}%
-              </Text>
-              
-              {/* Feedback */}
-              <Text style={styles.feedbackText}>{result.feedback}</Text>
-              
-              {/* Score Breakdown */}
-              <View style={styles.scoreBreakdown}>
-                <ScoreBar label="Sound" value={result.soundMatch} />
-                <ScoreBar label="Tones" value={result.toneAccuracy} />
-                <ScoreBar label="Rhythm" value={result.rhythmMatch} />
-              </View>
-              
-              {/* Pitch Visualization */}
-              {result.userPitch && (
-                <View style={styles.visualizerContainer}>
-                  <PitchVisualizer
-                    userPitch={result.userPitch}
-                    segments={data.segments}
-                    durationMs={data.audioDurationMs}
-                  />
+          {/* Result Icon */}
+          <View style={[
+            styles.resultIcon, 
+            { backgroundColor: result.passed ? '#D1FAE5' : '#FEE2E2' }
+          ]}>
+            {result.passed ? (
+              <CheckCircle size={48} color="#10B981" />
+            ) : (
+              <XCircle size={48} color="#EF4444" />
+            )}
+          </View>
+          
+          {/* Result Title */}
+          <Text style={[
+            styles.resultTitle,
+            { color: result.passed ? '#10B981' : '#EF4444' }
+          ]}>
+            {result.passed ? 'Great job!' : 'Try again'}
+          </Text>
+          
+          {/* Score */}
+          <Text style={styles.scoreText}>{result.score}%</Text>
+          
+          {/* Feedback - Single actionable message */}
+          <View style={styles.feedbackBox}>
+            <Text style={styles.feedbackText}>{result.feedback}</Text>
+          </View>
+          
+          {/* Tone breakdown (simple) */}
+          {result.syllableScores.length > 1 && (
+            <View style={styles.syllableRow}>
+              {data.segments?.map((seg, i) => (
+                <View key={i} style={styles.syllableItem}>
+                  <Text style={styles.syllableChar}>{seg.word}</Text>
+                  <Text style={[
+                    styles.syllableScore,
+                    { color: result.syllableScores[i] >= 70 ? '#10B981' : '#EF4444' }
+                  ]}>
+                    {result.syllableScores[i]}%
+                  </Text>
                 </View>
-              )}
-              
-              {/* Per-word results */}
-              <View style={styles.wordsContainer}>
-                {result.words.map((word, i) => (
-                  <WordResult key={i} word={word} />
-                ))}
-              </View>
-              
-              {/* Tips */}
-              {result.tips && result.tips.length > 0 && (
-                <View style={styles.tipsContainer}>
-                  {result.tips.map((tip, i) => (
-                    <Text key={i} style={styles.tipText}>💡 {tip}</Text>
-                  ))}
-                </View>
-              )}
-            </>
+              ))}
+            </View>
           )}
 
-          {/* Actions - Always show Continue */}
-          <View style={styles.resultsActions}>
-            <TouchableOpacity style={styles.tryAgainBtn} onPress={reset}>
+          {/* Actions */}
+          <View style={styles.actionsRow}>
+            <TouchableOpacity style={styles.retryBtn} onPress={retry}>
               <RotateCcw size={18} color={colors.primary} />
-              <Text style={styles.tryAgainText}>Try Again</Text>
+              <Text style={styles.retryText}>Retry</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.continueBtn} onPress={onNext}>
-              <Text style={styles.continueText}>Continue</Text>
+            <TouchableOpacity 
+              style={[styles.continueBtn, result.passed && styles.continueBtnSuccess]} 
+              onPress={onNext}
+            >
+              <Text style={styles.continueText}>
+                {result.passed ? 'Continue' : 'Skip'}
+              </Text>
             </TouchableOpacity>
           </View>
+          
+          {/* Attempt counter */}
+          {attempts > 1 && (
+            <Text style={styles.attemptText}>Attempt {attempts}</Text>
+          )}
         </Animated.View>
-      </ScrollView>
+      </View>
     );
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // MAIN PRACTICE VIEW
+  // MAIN PRACTICE VIEW (Ready / Recording / Playing)
   // ═══════════════════════════════════════════════════════════════════════
   
   return (
     <View style={styles.container}>
       {/* Content Card */}
       <View style={styles.contentCard}>
-        <Text style={styles.instruction}>{data.instruction || 'Listen and repeat'}</Text>
+        <Text style={styles.instruction}>
+          {data.instruction || 'Listen and repeat'}
+        </Text>
+        
         <Text style={styles.hanzi}>{data.text}</Text>
         <Text style={styles.pinyin}>{data.pinyin}</Text>
-        <View style={styles.divider} />
-        <Text style={styles.meaning}>{data.meaning}</Text>
+        
+        {data.meaning && (
+          <>
+            <View style={styles.divider} />
+            <Text style={styles.meaning}>{data.meaning}</Text>
+          </>
+        )}
       </View>
 
       {/* Play Reference Button */}
       {data.audioUrl && (
         <TouchableOpacity
-          style={styles.playRefBtn}
+          style={[
+            styles.listenBtn,
+            phase === 'playing' && styles.listenBtnActive
+          ]}
           onPress={playReference}
-          disabled={phase === 'playing' || phase === 'recording'}
+          disabled={phase === 'playing' || isRecording}
         >
-          {phase === 'playing' ? (
-            <Pause size={20} color={colors.primary} />
-          ) : (
-            <Volume2 size={20} color={colors.primary} />
-          )}
-          <Text style={styles.playRefText}>
-            {phase === 'playing' ? 'Playing...' : 'Listen to pronunciation'}
+          <Volume2 size={20} color={phase === 'playing' ? '#fff' : colors.primary} />
+          <Text style={[
+            styles.listenText,
+            phase === 'playing' && styles.listenTextActive
+          ]}>
+            {phase === 'playing' ? 'Playing...' : 'Listen'}
           </Text>
         </TouchableOpacity>
       )}
 
-      {/* Record Button - Tap to start, tap to stop */}
-      <View style={styles.recordArea}>
-        <View style={styles.micWrapper}>
-          <Animated.View style={[styles.micPulse, pulseStyle]} />
+      {/* Record Button */}
+      <View style={styles.recordSection}>
+        <View style={styles.recordButtonWrapper}>
+          {/* Pulse animation */}
+          <Animated.View style={[styles.pulseRing, pulseStyle]} />
           
           <TouchableOpacity
+            style={[
+              styles.recordBtn,
+              isRecording && styles.recordBtnActive
+            ]}
             onPress={isRecording ? stopRecording : startRecording}
             disabled={phase === 'playing' || phase === 'processing'}
-            style={styles.micButton}
           >
             <LinearGradient
-              colors={isRecording ? [colors.error, '#dc2626'] : [colors.primary, '#4338ca']}
-              style={styles.micGradient}
+              colors={isRecording ? ['#EF4444', '#DC2626'] : [colors.primary, '#7C3AED']}
+              style={styles.recordBtnGradient}
             >
               {isRecording ? (
-                <View style={styles.stopIcon} />
+                <Square size={32} color="#fff" fill="#fff" />
               ) : (
-                <Mic size={32} color="white" />
+                <Mic size={32} color="#fff" />
               )}
             </LinearGradient>
           </TouchableOpacity>
         </View>
-
-        <Text style={styles.micLabel}>
-          {isRecording ? formatDuration(recordingDuration) : 'Tap to Record'}
-        </Text>
         
-        {isRecording && (
-          <Text style={styles.recordingHint}>Tap again to stop</Text>
-        )}
-      </View>
-
-      {/* Hint */}
-      {data.hint && (
-        <Text style={styles.hint}>💡 {data.hint}</Text>
-      )}
-    </View>
-  );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// SUB-COMPONENTS
-// ═══════════════════════════════════════════════════════════════════════════
-
-interface ScoreBarProps {
-  label: string;
-  value: number;
-}
-
-function ScoreBar({ label, value }: ScoreBarProps) {
-  const getBarColor = (v: number) => {
-    if (v >= 80) return colors.success;
-    if (v >= 60) return colors.primary;
-    if (v >= 40) return '#D97706';
-    return colors.error;
-  };
-  
-  return (
-    <View style={scoreBarStyles.container}>
-      <View style={scoreBarStyles.labelRow}>
-        <Text style={scoreBarStyles.label}>{label}</Text>
-        <Text style={scoreBarStyles.value}>{value}%</Text>
-      </View>
-      <View style={scoreBarStyles.barBg}>
-        <View 
-          style={[
-            scoreBarStyles.barFill, 
-            { width: `${value}%`, backgroundColor: getBarColor(value) }
-          ]} 
-        />
-      </View>
-    </View>
-  );
-}
-
-const scoreBarStyles = StyleSheet.create({
-  container: {
-    marginBottom: spacing.sm,
-  },
-  labelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  label: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    fontWeight: '500',
-  },
-  value: {
-    fontSize: 13,
-    color: colors.textPrimary,
-    fontWeight: '600',
-  },
-  barBg: {
-    height: 6,
-    backgroundColor: colors.surfaceHighlight,
-    borderRadius: 3,
-    overflow: 'hidden',
-  },
-  barFill: {
-    height: '100%',
-    borderRadius: 3,
-  },
-});
-
-interface WordResultProps {
-  word: WordScore;
-}
-
-function WordResult({ word }: WordResultProps) {
-  const isLowConfidence = word.confidence === 'low';
-  
-  return (
-    <View style={wordStyles.container}>
-      <Text style={wordStyles.hanzi}>{word.word}</Text>
-      <View style={[
-        wordStyles.badge,
-        word.isCorrect ? wordStyles.badgeCorrect : 
-        isLowConfidence ? wordStyles.badgeNeutral : wordStyles.badgeIncorrect
-      ]}>
-        {word.isCorrect ? (
-          <CheckCircle size={12} color="#059669" />
-        ) : isLowConfidence ? (
-          <AlertCircle size={12} color="#9CA3AF" />
-        ) : (
-          <XCircle size={12} color="#DC2626" />
-        )}
-        <Text style={[
-          wordStyles.badgeText,
-          word.isCorrect ? wordStyles.textCorrect : 
-          isLowConfidence ? wordStyles.textNeutral : wordStyles.textIncorrect
-        ]}>
-          {isLowConfidence ? '?' : `${word.similarity}%`}
+        {/* Recording hint */}
+        <Text style={styles.recordHint}>
+          {isRecording 
+            ? `Recording... ${formatDuration(recordingDuration)}` 
+            : 'Tap to speak'}
         </Text>
       </View>
-      <Text style={wordStyles.pinyin}>{word.pinyin}</Text>
-      {word.feedback && !word.isCorrect && !isLowConfidence && (
-        <Text style={wordStyles.feedback}>{word.feedback}</Text>
+
+      {/* Error message */}
+      {error && (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
       )}
+
+      {/* Continue button (always visible) */}
+      <TouchableOpacity style={styles.skipBtn} onPress={onNext}>
+        <Text style={styles.skipText}>Skip for now</Text>
+      </TouchableOpacity>
     </View>
   );
 }
 
-const wordStyles = StyleSheet.create({
-  container: {
-    alignItems: 'center',
-    minWidth: 60,
-    marginHorizontal: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  hanzi: {
-    fontSize: 28,
-    fontWeight: '600',
-    color: colors.textPrimary,
-    marginBottom: spacing.xs,
-  },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: borderRadius.full,
-    marginBottom: spacing.xs,
-  },
-  badgeCorrect: {
-    backgroundColor: '#D1FAE5',
-  },
-  badgeIncorrect: {
-    backgroundColor: colors.errorLight,
-  },
-  badgeNeutral: {
-    backgroundColor: '#F3F4F6',
-  },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  textCorrect: {
-    color: '#059669',
-  },
-  textIncorrect: {
-    color: colors.error,
-  },
-  textNeutral: {
-    color: '#9CA3AF',
-  },
-  pinyin: {
-    fontSize: 13,
-    color: colors.textSecondary,
-  },
-  feedback: {
-    fontSize: 10,
-    color: colors.textTertiary,
-    marginTop: 2,
-    textAlign: 'center',
-  },
-});
-
 // ═══════════════════════════════════════════════════════════════════════════
-// MAIN STYLES
+// STYLES
 // ═══════════════════════════════════════════════════════════════════════════
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     padding: spacing.lg,
-    paddingTop: spacing.lg,
+    justifyContent: 'center',
   },
-  resultsScrollContent: {
-    paddingBottom: spacing.xl,
+  
+  centerContent: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 1,
   },
+  
+  loadingText: {
+    marginTop: spacing.md,
+    fontSize: 16,
+    color: colors.textSecondary,
+  },
+  
+  // Content Card
   contentCard: {
-    backgroundColor: 'white',
-    borderRadius: borderRadius.xl,
+    backgroundColor: '#fff',
+    borderRadius: borderRadius.lg,
     padding: spacing.xl,
     alignItems: 'center',
-    ...shadows.md,
+    ...shadows.medium,
   },
+  
   instruction: {
     fontSize: 14,
-    color: colors.textTertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: spacing.md,
-  },
-  hanzi: {
-    fontSize: 42,
-    fontWeight: '700',
-    color: colors.textPrimary,
+    color: colors.textSecondary,
     marginBottom: spacing.sm,
-    textAlign: 'center',
   },
+  
+  hanzi: {
+    fontSize: 48,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    marginBottom: spacing.xs,
+  },
+  
   pinyin: {
     fontSize: 20,
     color: colors.primary,
-    fontWeight: '600',
-    marginBottom: spacing.lg,
+    marginBottom: spacing.sm,
   },
+  
   divider: {
-    height: 1,
-    width: '40%',
+    width: 60,
+    height: 2,
     backgroundColor: colors.border,
-    marginBottom: spacing.lg,
+    marginVertical: spacing.md,
   },
+  
   meaning: {
-    fontSize: 18,
+    fontSize: 16,
     color: colors.textSecondary,
     textAlign: 'center',
   },
-  playRefBtn: {
+  
+  // Listen Button
+  listenBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.sm,
-    marginTop: spacing.xl,
-    padding: spacing.md,
-    backgroundColor: `${colors.primary}10`,
-    borderRadius: borderRadius.lg,
+    backgroundColor: '#F3E8FF',
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    borderRadius: borderRadius.full,
+    marginTop: spacing.lg,
+    alignSelf: 'center',
   },
-  playRefText: {
-    fontSize: 15,
-    fontWeight: '600',
+  
+  listenBtnActive: {
+    backgroundColor: colors.primary,
+  },
+  
+  listenText: {
+    marginLeft: spacing.xs,
+    fontSize: 16,
+    fontWeight: '500',
     color: colors.primary,
   },
-  recordArea: {
+  
+  listenTextActive: {
+    color: '#fff',
+  },
+  
+  // Record Section
+  recordSection: {
+    alignItems: 'center',
+    marginTop: spacing.xl,
+  },
+  
+  recordButtonWrapper: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  
+  pulseRing: {
+    position: 'absolute',
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: colors.primary,
+  },
+  
+  recordBtn: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    overflow: 'hidden',
+    ...shadows.large,
+  },
+  
+  recordBtnActive: {
+    // Styling handled by gradient colors
+  },
+  
+  recordBtnGradient: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  micWrapper: {
-    width: 120,
-    height: 120,
+  
+  recordHint: {
+    marginTop: spacing.md,
+    fontSize: 14,
+    color: colors.textSecondary,
+  },
+  
+  // Error
+  errorBox: {
+    backgroundColor: '#FEE2E2',
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: borderRadius.md,
+    marginTop: spacing.md,
+  },
+  
+  errorText: {
+    color: '#EF4444',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  
+  // Skip
+  skipBtn: {
+    marginTop: spacing.lg,
+    alignSelf: 'center',
+  },
+  
+  skipText: {
+    color: colors.textSecondary,
+    fontSize: 14,
+  },
+  
+  // Results
+  resultsCard: {
+    backgroundColor: '#fff',
+    borderRadius: borderRadius.lg,
+    padding: spacing.xl,
+    alignItems: 'center',
+    ...shadows.medium,
+  },
+  
+  resultIcon: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,
   },
-  micPulse: {
-    position: 'absolute',
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: colors.error,
-  },
-  micButton: {
-    ...shadows.lg,
-    borderRadius: 50,
-  },
-  micGradient: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 4,
-    borderColor: 'white',
-  },
-  stopIcon: {
-    width: 24,
-    height: 24,
-    backgroundColor: 'white',
-    borderRadius: 4,
-  },
-  micLabel: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  recordingHint: {
-    fontSize: 13,
-    color: colors.textTertiary,
-    marginTop: spacing.xs,
-  },
-  hint: {
-    fontSize: 14,
-    color: colors.textTertiary,
-    textAlign: 'center',
-    paddingBottom: spacing.xl,
-  },
-  processingContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.lg,
-  },
-  processingText: {
-    fontSize: 16,
-    color: colors.textSecondary,
-  },
-  resultsCard: {
-    flex: 1,
-    alignItems: 'center',
-    padding: spacing.lg,
-  },
-  gradeBadge: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.sm,
-  },
-  gradeText: {
+  
+  resultTitle: {
     fontSize: 24,
-    fontWeight: '800',
-    color: 'white',
-  },
-  scoreCircle: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.lg,
-  },
-  scoreText: {
-    fontSize: 48,
-    fontWeight: '800',
+    fontWeight: '600',
     marginBottom: spacing.xs,
   },
+  
+  scoreText: {
+    fontSize: 48,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    marginBottom: spacing.md,
+  },
+  
+  feedbackBox: {
+    backgroundColor: '#F3F4F6',
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    borderRadius: borderRadius.md,
+    marginBottom: spacing.lg,
+  },
+  
   feedbackText: {
     fontSize: 16,
     color: colors.textSecondary,
     textAlign: 'center',
-    marginBottom: spacing.lg,
   },
-  softFailTitle: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    marginTop: spacing.md,
-    marginBottom: spacing.sm,
-  },
-  softFailMessage: {
-    fontSize: 15,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: spacing.xl,
-    paddingHorizontal: spacing.lg,
-  },
-  scoreBreakdown: {
-    width: '100%',
-    paddingHorizontal: spacing.md,
-    marginBottom: spacing.lg,
-  },
-  visualizerContainer: {
-    width: '100%',
-    marginBottom: spacing.lg,
-  },
-  wordsContainer: {
+  
+  syllableRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    marginBottom: spacing.md,
-  },
-  tipsContainer: {
-    backgroundColor: colors.surfaceHighlight,
-    borderRadius: borderRadius.lg,
-    padding: spacing.md,
     marginBottom: spacing.lg,
-    width: '100%',
   },
-  tipText: {
+  
+  syllableItem: {
+    alignItems: 'center',
+    marginHorizontal: spacing.md,
+  },
+  
+  syllableChar: {
+    fontSize: 28,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  
+  syllableScore: {
     fontSize: 14,
-    color: colors.textSecondary,
-    lineHeight: 20,
+    fontWeight: '500',
+    marginTop: spacing.xs,
   },
-  resultsActions: {
+  
+  actionsRow: {
     flexDirection: 'row',
     gap: spacing.md,
-    marginTop: spacing.lg,
+    marginTop: spacing.md,
   },
-  tryAgainBtn: {
+  
+  retryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: 14,
-    paddingHorizontal: spacing.xl,
+    backgroundColor: '#F3E8FF',
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
     borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceHighlight,
-    borderWidth: 1,
-    borderColor: colors.border,
   },
-  tryAgainText: {
+  
+  retryText: {
+    marginLeft: spacing.xs,
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '500',
     color: colors.primary,
   },
+  
   continueBtn: {
-    paddingVertical: 14,
+    backgroundColor: colors.textSecondary,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.xl,
     borderRadius: borderRadius.full,
-    backgroundColor: colors.primary,
-    ...shadows.md,
   },
+  
+  continueBtnSuccess: {
+    backgroundColor: '#10B981',
+  },
+  
   continueText: {
     fontSize: 16,
-    fontWeight: '700',
-    color: 'white',
+    fontWeight: '600',
+    color: '#fff',
+  },
+  
+  attemptText: {
+    marginTop: spacing.md,
+    fontSize: 12,
+    color: colors.textSecondary,
   },
 });
-
-export default SpeechPracticeV2Block;

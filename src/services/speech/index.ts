@@ -1,16 +1,16 @@
 /**
  * Speech Practice Services
  * 
- * On-device speech recognition for Chinese pronunciation practice.
- * Uses audio-to-audio matching against Azure TTS reference recordings.
+ * Offline-first Mandarin pronunciation scoring.
+ * Pure pitch-based tone scoring - no ML, no STT, no network.
  * 
  * Architecture:
+ * - Audio recording (expo-av)
  * - Preprocessing: resample, normalize, trim silence
  * - VAD: Voice Activity Detection for quality gates
  * - Pitch: YIN-based pitch extraction with smoothing
- * - MFCC: Spectral features for sound similarity (catches gibberish)
- * - DTW: Dynamic Time Warping for time-alignment
- * - Scoring: Multi-layer scoring (sound + tone + rhythm)
+ * - Tone scoring: Pure pitch shape matching
+ * - Simple pass/fail with actionable feedback
  */
 
 // Audio Recording
@@ -28,7 +28,7 @@ export {
   extractAudioWithMetadata,
 } from './audio-recorder';
 
-// Audio Analysis (NEW)
+// Audio Analysis
 export {
   // Preprocessing
   resample,
@@ -71,35 +71,11 @@ export {
   smoothPitchContour,
   extractSegmentPitch,
   getContourConfidence,
-  // Enhanced pitch processing (NEW)
   zScoreNormalizePitch,
   medianFilterPitch,
   savitzkyGolaySmooth,
   cleanPitchContour,
 } from './pitch-detector';
-
-// Dynamic Time Warping
-export {
-  // Standard DTW
-  computeDTW,
-  alignPitchContours,
-  cosineSimilarity,
-  normalizedDTWDistance,
-  comparePitchContours,
-  
-  // Constrained DTW (Sakoe-Chiba) - NEW
-  computeConstrainedDTW,
-  compareMFCC,
-  
-  // Distance functions
-  euclideanDistance,
-  vectorEuclideanDistance,
-  vectorCosineDistance,
-  
-  // Types
-  type ConstrainedDTWOptions,
-  type ConstrainedDTWResult,
-} from './dtw';
 
 // Tone Classification
 export {
@@ -109,7 +85,38 @@ export {
   tonesAreClose,
 } from './tone-classifier';
 
-// MFCC Extraction (NEW)
+// ═══════════════════════════════════════════════════════════════════════════
+// OFFLINE TONE SCORER (Primary API - based on PRD)
+// ═══════════════════════════════════════════════════════════════════════════
+
+export {
+  scoreWord,
+  extractTonesFromSegments,
+  type ToneScoringResult,
+  type WordMetadata,
+} from './offline-tone-scorer';
+
+// ═══════════════════════════════════════════════════════════════════════════
+// LEGACY EXPORTS (for gradual migration)
+// ═══════════════════════════════════════════════════════════════════════════
+
+// DTW (still useful for advanced features later)
+export {
+  computeDTW,
+  alignPitchContours,
+  cosineSimilarity,
+  normalizedDTWDistance,
+  comparePitchContours,
+  computeConstrainedDTW,
+  compareMFCC,
+  euclideanDistance,
+  vectorEuclideanDistance,
+  vectorCosineDistance,
+  type ConstrainedDTWOptions,
+  type ConstrainedDTWResult,
+} from './dtw';
+
+// MFCC (kept for future phase 2)
 export {
   extractMFCC,
   applyCMVN,
@@ -119,22 +126,9 @@ export {
   type MFCCOptions,
 } from './mfcc';
 
-// Scoring
+// Old scorer (kept for reference, will be removed)
 export {
   scoreSpeech,
   getPerformanceLabel,
   generateTips,
 } from './speech-scorer';
-
-// Whisper Speech Recognition (NEW)
-export {
-  initializeWhisper,
-  isWhisperReady,
-  isWhisperInitializing,
-  transcribeAudio,
-  compareTranscription,
-  releaseWhisper,
-  type TranscriptionResult,
-  type TranscriptionSegment,
-} from './whisper';
-

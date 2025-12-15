@@ -16,7 +16,7 @@
     ],
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.hanzimaster.app",
+      "bundleIdentifier": "com.isakpar.hanzimaster",
       "requireFullScreen": true
     },
     "android": {
@@ -24,12 +24,16 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
-      "package": "com.hanzimaster.app"
+      "package": "com.isakpar.hanzimaster",
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
-  "plugins": [
+    "plugins": [
       "expo-sqlite",
       [
         "expo-av",
@@ -37,6 +41,11 @@
           "microphonePermission": "Allow HanziMaster to access your microphone for speech practice."
         }
       ]
-  ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "778d8b49-d55d-462f-bef8-f542ae1f1803"
+      }
+    }
   }
 }
