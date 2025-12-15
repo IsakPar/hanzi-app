@@ -139,12 +139,29 @@ export async function scoreWord(
     // ═══════════════════════════════════════════════════════════════════════
     
     const wavData = await decodeWavFile(audioPath);
-    if (!wavData || wavData.samples.length === 0) {
+    if (!wavData || !wavData.samples || wavData.samples.length === 0) {
+      console.log('[ToneScorer] No audio data from WAV decoder');
       return createFailResult(tones, 'no_voice', -1);
     }
     
+    console.log('[ToneScorer] WAV decoded:', { 
+      samples: wavData.samples.length, 
+      sampleRate: wavData.sampleRate 
+    });
+    
     // Preprocess (resample, normalize, trim silence)
     const preprocessed = preprocessAudio(wavData.samples, wavData.sampleRate);
+    
+    if (!preprocessed || !preprocessed.samples || !preprocessed.vad) {
+      console.log('[ToneScorer] Preprocessing failed');
+      return createFailResult(tones, 'no_voice', -1);
+    }
+    
+    console.log('[ToneScorer] Preprocessed:', {
+      samples: preprocessed.samples.length,
+      voicedRatio: preprocessed.vad.voicedRatio,
+      clipping: preprocessed.vad.clipping,
+    });
     
     // Check for clipping
     if (preprocessed.vad.clipping) {
@@ -167,11 +184,23 @@ export async function scoreWord(
     // ═══════════════════════════════════════════════════════════════════════
     
     const rawPitch = extractPitchContour(preprocessed.samples, TARGET_SAMPLE_RATE);
-    const pitch = cleanPitchContour(rawPitch);
     
-    if (pitch.frequencies.length < 5) {
+    if (!rawPitch || !rawPitch.frequencies) {
+      console.log('[ToneScorer] Pitch extraction failed');
       return createFailResult(tones, 'no_voice', -1);
     }
+    
+    const pitch = cleanPitchContour(rawPitch);
+    
+    if (!pitch || !pitch.frequencies || pitch.frequencies.length < 5) {
+      console.log('[ToneScorer] Not enough pitch data:', pitch?.frequencies?.length || 0);
+      return createFailResult(tones, 'no_voice', -1);
+    }
+    
+    console.log('[ToneScorer] Pitch extracted:', {
+      frames: pitch.frequencies.length,
+      voiced: pitch.voiced?.filter(v => v).length || 0,
+    });
     
     // ═══════════════════════════════════════════════════════════════════════
     // STEP 3: Segment into syllables
@@ -180,7 +209,7 @@ export async function scoreWord(
     const syllableRanges = segmentSyllables(
       preprocessed.samples,
       syllableCount,
-      pitch.timestamps
+      pitch.times || []
     );
     
     // ═══════════════════════════════════════════════════════════════════════
@@ -340,17 +369,26 @@ function segmentSyllables(
 
 /**
  * Extract pitch values for a syllable time range.
+ * PitchContour uses 'times' (in ms) not 'timestamps'
  */
 function extractSyllablePitch(
-  pitch: { frequencies: number[]; timestamps: number[]; voiced: boolean[] },
+  pitch: { frequencies: number[]; times?: number[]; confidence?: number[] },
   startMs: number,
   endMs: number
 ): number[] {
   const result: number[] = [];
   
+  if (!pitch.frequencies || pitch.frequencies.length === 0) {
+    return result;
+  }
+  
+  // If no times array, create based on frame rate (10ms hop)
+  const times = pitch.times || pitch.frequencies.map((_, i) => i * 10); // Already in ms
+  
   for (let i = 0; i < pitch.frequencies.length; i++) {
-    const timeMs = pitch.timestamps[i] * 1000;
-    if (timeMs >= startMs && timeMs <= endMs && pitch.voiced[i]) {
+    const timeMs = times[i];
+    // frequency > 0 means voiced frame
+    if (timeMs >= startMs && timeMs <= endMs && pitch.frequencies[i] > 0) {
       result.push(pitch.frequencies[i]);
     }
   }
@@ -566,6 +604,46 @@ function createFailResult(
 // ═══════════════════════════════════════════════════════════════════════════
 
 /**
+ * Pinyin diacritic to tone mapping.
+ * Covers all standard pinyin vowels with tone marks.
+ */
+const TONE_DIACRITICS: Record<string, number> = {
+  // Tone 1 (flat)
+  'ā': 1, 'ē': 1, 'ī': 1, 'ō': 1, 'ū': 1, 'ǖ': 1,
+  // Tone 2 (rising)
+  'á': 2, 'é': 2, 'í': 2, 'ó': 2, 'ú': 2, 'ǘ': 2,
+  // Tone 3 (dip)
+  'ǎ': 3, 'ě': 3, 'ǐ': 3, 'ǒ': 3, 'ǔ': 3, 'ǚ': 3,
+  // Tone 4 (falling)
+  'à': 4, 'è': 4, 'ì': 4, 'ò': 4, 'ù': 4, 'ǜ': 4,
+};
+
+/**
+ * Extract tone number from pinyin string.
+ * Handles both diacritics (wǒ) and numbers (wo3).
+ */
+function extractToneFromPinyin(pinyin: string): number {
+  if (!pinyin) return 5;
+  
+  // First check if it ends with a number (wo3 format)
+  const lastChar = pinyin.slice(-1);
+  const toneNum = parseInt(lastChar, 10);
+  if (!isNaN(toneNum) && toneNum >= 1 && toneNum <= 5) {
+    return toneNum;
+  }
+  
+  // Check for diacritics
+  for (const char of pinyin) {
+    if (TONE_DIACRITICS[char]) {
+      return TONE_DIACRITICS[char];
+    }
+  }
+  
+  // Default to neutral tone
+  return 5;
+}
+
+/**
  * Extract tones from SpeechSegment data.
  */
 export function extractTonesFromSegments(
@@ -575,16 +653,17 @@ export function extractTonesFromSegments(
   const pinyin = segments.map(s => s.pinyin).join(' ');
   const syllables = segments.map(s => s.pinyin);
   
-  // Extract tones from pinyin (last char if it's a number) or from tones array
+  // Extract tones from: tones array > pinyin diacritics > pinyin numbers
   const tones = segments.map(s => {
+    // First priority: explicit tones array
     if (s.tones && s.tones.length > 0) {
       return s.tones[0];
     }
-    // Try to extract from pinyin
-    const lastChar = s.pinyin.slice(-1);
-    const toneNum = parseInt(lastChar, 10);
-    return !isNaN(toneNum) && toneNum >= 1 && toneNum <= 5 ? toneNum : 5;
+    // Second priority: extract from pinyin
+    return extractToneFromPinyin(s.pinyin);
   });
+  
+  console.log('[ToneScorer] Extracted tones:', { hanzi, tones, fromPinyin: segments.map(s => s.pinyin) });
   
   return { hanzi, pinyin, syllables, tones };
 }
