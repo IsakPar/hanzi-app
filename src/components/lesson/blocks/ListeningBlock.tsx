@@ -117,7 +117,7 @@ export function ListeningBlock({ data, onNext }: ListeningBlockProps) {
 
             {/* Options Area */}
             <View style={styles.optionsContainer}>
-                {data.options.map((option, index) => {
+                {(data.options || []).map((option, index) => {
                     const isSelected = selectedOption === option;
                     const isCorrectOption = option === data.correctOption;
 
