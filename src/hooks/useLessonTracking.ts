@@ -34,46 +34,63 @@ export interface BlockResult {
 type TrackableBlockType = 
   | 'vocabulary' 
   | 'grammar' 
+  | 'pattern'
   | 'quiz' 
   | 'fill_blank' 
   | 'translation' 
   | 'match' 
   | 'scramble' 
-  | 'intruder';
+  | 'intruder'
+  | 'dialogue'
+  | 'drag_sentence'
+  | 'build_sentence'
+  | 'listening';
 
 const BLOCK_TO_SOURCE: Record<TrackableBlockType, EventSource> = {
   vocabulary: 'lesson_vocab',
   grammar: 'lesson_grammar',
+  pattern: 'lesson_grammar',
   quiz: 'lesson_vocab',
   fill_blank: 'lesson_fill_blank',
   translation: 'lesson_translation',
   match: 'lesson_vocab',
   scramble: 'lesson_grammar',
   intruder: 'lesson_vocab',
+  dialogue: 'lesson_dialogue',
+  drag_sentence: 'lesson_sentence',
+  build_sentence: 'lesson_sentence',
+  listening: 'lesson_listening',
 };
 
 // AI Tutor uses different source for better tracking
 const TUTOR_BLOCK_TO_SOURCE: Record<TrackableBlockType, EventSource> = {
   vocabulary: 'tutor_lesson',
   grammar: 'tutor_lesson',
+  pattern: 'tutor_lesson',
   quiz: 'tutor_lesson',
   fill_blank: 'tutor_lesson',
   translation: 'tutor_lesson',
   match: 'tutor_lesson',
   scramble: 'tutor_lesson',
   intruder: 'tutor_lesson',
+  dialogue: 'tutor_lesson',
+  drag_sentence: 'tutor_lesson',
+  build_sentence: 'tutor_lesson',
+  listening: 'tutor_lesson',
 };
 
 export type TrackingMode = 'lesson' | 'tutor';
 
-// Blocks that don't produce tracking events
+// Blocks that don't produce tracking events (educational/display only)
+// NOTE: speech_practice_v2 is tracked separately via useSpeechTracking
 const NON_TRACKABLE_BLOCKS = [
   'hero',
-  'listening',
-  'speaking',
-  'speech_practice_v2',
-  'reading',
-  'summary',
+  'speaking',              // Basic speaking - no scoring
+  'speech_practice_v2',    // Tracked separately via useSpeechTracking (beta)
+  'reading',               // Passive reading
+  'summary',               // End of lesson summary
+  'explain',               // Educational explanation
+  'tip',                   // Tips/hints
 ];
 
 // ═══════════════════════════════════════════════════════════════════
@@ -130,42 +147,114 @@ export function useLessonTracking(lessonId: string, mode: TrackingMode = 'lesson
     // Determine target ID and type
     let targetId: string | undefined;
     let targetType: 'word' | 'grammar' = 'word';
+    const blockData = block as any;
 
-    // Try to get target from result first, then from block data
+    // Try to get target from result first (blocks can pass explicit IDs)
     if (result.targetVocabId) {
       targetId = result.targetVocabId;
       targetType = 'word';
     } else if (result.targetGrammarId) {
       targetId = result.targetGrammarId;
       targetType = 'grammar';
-    } else if (block.type === 'vocabulary') {
-      // Vocabulary blocks have items array - use the first item's hanzi as ID
-      const vocabBlock = block as any;
-      if (vocabBlock.items && vocabBlock.items.length > 0) {
-        targetId = vocabBlock.items[0].hanzi;
-        targetType = 'word';
+    } else {
+      // Extract from block data based on type
+      switch (block.type) {
+        case 'vocabulary':
+          // Use first item's hanzi
+          if (blockData.items?.[0]?.hanzi) {
+            targetId = blockData.items[0].hanzi;
+            targetType = 'word';
+          }
+          break;
+          
+        case 'grammar':
+        case 'pattern':
+          // Grammar/pattern - use title
+          targetId = blockData.title || blockData.content?.title || blockData.id;
+          targetType = 'grammar';
+          break;
+          
+        case 'quiz':
+          // Extract hanzi from question
+          const quizHanzi = blockData.question?.match(/[\u4e00-\u9fff]+/);
+          if (quizHanzi) {
+            targetId = quizHanzi[0];
+            targetType = 'word';
+          }
+          break;
+          
+        case 'fill_blank':
+          // Use the correct option (the word being tested)
+          targetId = blockData.correctOption;
+          targetType = 'word';
+          break;
+          
+        case 'translation':
+          // Extract hanzi from source sentence
+          const transHanzi = blockData.sourceSentence?.match(/[\u4e00-\u9fff]+/);
+          if (transHanzi) {
+            targetId = transHanzi[0];
+            targetType = 'word';
+          }
+          break;
+          
+        case 'match':
+          // Use first pair's left value (usually hanzi)
+          if (blockData.pairs?.[0]?.left) {
+            targetId = blockData.pairs[0].left;
+            targetType = 'word';
+          }
+          break;
+          
+        case 'scramble':
+        case 'drag_sentence':
+          // Use the correct sentence (joined)
+          if (blockData.correctOrder?.length > 0) {
+            targetId = blockData.correctOrder.join('');
+            targetType = 'grammar'; // Sentence construction
+          }
+          break;
+          
+        case 'build_sentence':
+          // Use the correct answer
+          targetId = blockData.correctAnswer;
+          targetType = 'word';
+          break;
+          
+        case 'intruder':
+          // Use the non-intruder words joined
+          const validSegments = blockData.segments?.filter((s: any) => !s.isIntruder);
+          if (validSegments?.length > 0) {
+            targetId = validSegments.map((s: any) => s.text || s.hanzi).join('');
+            targetType = 'word';
+          }
+          break;
+          
+        case 'dialogue':
+          // Use first exchange's hanzi as identifier
+          if (blockData.exchanges?.[0]?.hanzi) {
+            targetId = blockData.exchanges[0].hanzi;
+            targetType = 'grammar'; // Dialogue = grammar/comprehension
+          }
+          break;
+          
+        case 'listening':
+          // Use correct option
+          targetId = blockData.correctOption;
+          targetType = 'word';
+          break;
+          
+        default:
+          // Fallback: check for targetVocabId property
+          if ('targetVocabId' in block) {
+            targetId = blockData.targetVocabId;
+            targetType = 'word';
+          }
       }
-    } else if (block.type === 'grammar') {
-      // Grammar blocks - use title as identifier
-      const grammarBlock = block as any;
-      targetId = grammarBlock.title || grammarBlock.id;
-      targetType = 'grammar';
-    } else if (block.type === 'quiz') {
-      // Quiz blocks - extract from question if it contains hanzi
-      const quizBlock = block as any;
-      // Try to extract first Chinese character/word from question
-      const hanziMatch = quizBlock.question?.match(/[\u4e00-\u9fff]+/);
-      if (hanziMatch) {
-        targetId = hanziMatch[0];
-        targetType = 'word';
-      }
-    } else if ('targetVocabId' in block) {
-      targetId = (block as any).targetVocabId;
-      targetType = 'word';
     }
 
     if (!targetId) {
-      console.log('[LessonTracking] No target ID found for block:', block.type);
+      console.log('[LessonTracking] No target ID found for block:', block.type, 'data:', Object.keys(blockData));
       return;
     }
 

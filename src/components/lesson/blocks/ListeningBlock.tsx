@@ -19,13 +19,15 @@ const { width } = Dimensions.get('window');
 
 interface ListeningBlockProps {
     data: ListeningBlockContent;
-    onNext: () => void;
+    onNext: (result?: { correct: boolean; durationMs: number; attempts?: number }) => void;
 }
 
 export function ListeningBlock({ data, onNext }: ListeningBlockProps) {
     const [isPlaying, setIsPlaying] = useState(false);
     const [selectedOption, setSelectedOption] = useState<string | null>(null);
     const [isCorrect, setIsCorrect] = useState<boolean | null>(null);
+    const [attempts, setAttempts] = useState(0);
+    const startTimeRef = React.useRef(Date.now());
 
     // Animation Values
     const rippleScale = useSharedValue(1);
@@ -66,14 +68,21 @@ export function ListeningBlock({ data, onNext }: ListeningBlockProps) {
     };
 
     const handleSelect = (option: string) => {
-        if (selectedOption) return; // Prevent re-select
-
+        const newAttempts = attempts + 1;
+        setAttempts(newAttempts);
         setSelectedOption(option);
         const correct = option === data.correctOption;
         setIsCorrect(correct);
 
         if (correct) {
-            setTimeout(onNext, 1000);
+            const durationMs = Date.now() - startTimeRef.current;
+            setTimeout(() => onNext({ correct: true, durationMs, attempts: newAttempts }), 1000);
+        } else {
+            // Allow retry after wrong answer
+            setTimeout(() => {
+                setSelectedOption(null);
+                setIsCorrect(null);
+            }, 800);
         }
     };
 

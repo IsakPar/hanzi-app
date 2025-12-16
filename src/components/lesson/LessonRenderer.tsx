@@ -122,7 +122,7 @@ export function LessonRenderer({ lesson, onExit, trackingMode = 'lesson' }: Less
       case 'speaking':
         return <SpeakingBlock data={block} onNext={handleNext} />;
       case 'speech_practice_v2':
-        return <SpeechPracticeV2Block data={block} onNext={handleNext} />;
+        return <SpeechPracticeV2Block data={block} onNext={handleNext} lessonId={lesson.id} />;
       case 'reading':
         return <ReadingBlock data={block} onNext={handleNext} />;
       case 'match':

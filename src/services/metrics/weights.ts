@@ -26,6 +26,9 @@ export const WEIGHT_BY_SOURCE: Record<EventSource, number> = {
   lesson_grammar: 0.8,
   lesson_fill_blank: 0.9,
   lesson_translation: 0.7,
+  lesson_dialogue: 0.6,          // Dialogue comprehension
+  lesson_sentence: 0.9,          // Sentence building - production
+  lesson_listening: 0.7,         // Listening quiz
   
   // Story context (low confidence for vocab)
   story_exposure: 0.2,           // Passive - very light
@@ -34,6 +37,9 @@ export const WEIGHT_BY_SOURCE: Record<EventSource, number> = {
   
   // AI Tutor
   tutor_lesson: 0.9,
+  
+  // Beta features (zero weight - tracked separately, doesn't affect main vocab metrics)
+  speech_practice: 0.0,
 };
 
 /**

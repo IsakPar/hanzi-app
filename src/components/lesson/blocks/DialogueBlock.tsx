@@ -18,7 +18,7 @@ import { SentenceRubyText } from '../RubyText';
 
 interface DialogueBlockProps {
     data: DialogueBlockContent;
-    onNext: () => void;
+    onNext: (result?: { correct: boolean; durationMs: number }) => void;
 }
 
 export function DialogueBlock({ data, onNext }: DialogueBlockProps) {
@@ -27,6 +27,13 @@ export function DialogueBlock({ data, onNext }: DialogueBlockProps) {
     const [isPlaying, setIsPlaying] = useState(false);
     const soundRef = useRef<Audio.Sound | null>(null);
     const playbackIndexRef = useRef<number>(0);
+    const startTime = useRef(Date.now());
+
+    // Handle continue - track as "correct" (passive completion)
+    const handleContinue = useCallback(() => {
+        const durationMs = Date.now() - startTime.current;
+        onNext({ correct: true, durationMs });
+    }, [onNext]);
 
     // Play a single exchange audio
     const playExchangeAudio = useCallback(async (exchange: DialogueExchange) => {
@@ -194,7 +201,7 @@ export function DialogueBlock({ data, onNext }: DialogueBlockProps) {
                     </TouchableOpacity>
 
                     {/* Continue Button - 80% */}
-                    <TouchableOpacity onPress={onNext} activeOpacity={0.9} style={styles.continueContainer}>
+                    <TouchableOpacity onPress={handleContinue} activeOpacity={0.9} style={styles.continueContainer}>
                         <LinearGradient
                             colors={[colors.primary, '#4338ca']}
                             style={styles.continueButton}

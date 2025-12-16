@@ -6,9 +6,14 @@
  * - Pass/fail with one actionable tip
  * - No complex breakdowns or graphs
  * - Fast, deterministic, offline
+ * 
+ * Smart Layer Integration:
+ * - Tracked separately via useSpeechTracking (beta feature)
+ * - Doesn't affect main vocab metrics (weight: 0)
+ * - Records for analytics and future improvement
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SpeechPracticeV2BlockContent } from '../../../types/lesson';
 import { colors, spacing, borderRadius, shadows } from '../../../theme';
@@ -23,13 +28,16 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useSpeechPractice } from '../../../hooks/useSpeechPractice';
+import { useSpeechTracking } from '../../../hooks/useSpeechTracking';
 
 interface SpeechPracticeV2BlockProps {
   data: SpeechPracticeV2BlockContent;
   onNext: () => void;
+  /** Lesson ID for tracking - passed from LessonRenderer */
+  lessonId?: string;
 }
 
-export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockProps) {
+export function SpeechPracticeV2Block({ data, onNext, lessonId }: SpeechPracticeV2BlockProps) {
   const {
     phase,
     result,
@@ -46,6 +54,35 @@ export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockPro
     segments: data.segments || [],
     audioUrl: data.audioUrl,
   });
+
+  // Speech tracking for Smart Layer (beta - tracked separately)
+  const { trackSpeechResult } = useSpeechTracking(lessonId || data.id || 'unknown');
+  const hasTrackedResult = useRef(false);
+
+  // Track result when we get one (only once per result)
+  useEffect(() => {
+    if (phase === 'results' && result && !hasTrackedResult.current) {
+      hasTrackedResult.current = true;
+      
+      trackSpeechResult({
+        targetText: data.text,
+        score: result.score,
+        passed: result.passed,
+        durationMs: recordingDuration,
+        attemptNumber: attempts,
+        feedback: {
+          grade: result.passed ? 'pass' : 'fail',
+          feedbackKey: result.feedbackKey,
+          perSyllableScores: result.syllableScores,
+        },
+      });
+    }
+    
+    // Reset tracking flag when user retries
+    if (phase === 'ready') {
+      hasTrackedResult.current = false;
+    }
+  }, [phase, result, data.text, recordingDuration, attempts, trackSpeechResult]);
 
   // Pulse animation when recording
   const pulseScale = useSharedValue(1);

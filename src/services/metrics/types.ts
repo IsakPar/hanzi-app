@@ -58,19 +58,22 @@ export interface UserPosition {
 export type TargetType = 
   | 'word'                    // Vocabulary item
   | 'grammar'                 // Grammar pattern
-  | 'passage_comprehension';  // Story/article understanding
+  | 'passage_comprehension'   // Story/article understanding
+  | 'speech_beta';            // Speech practice (tracked separately, doesn't affect vocab)
 
 /** Numeric encoding for storage */
 export const TARGET_TYPE_MAP: Record<TargetType, number> = {
   word: 0,
   grammar: 1,
   passage_comprehension: 2,
+  speech_beta: 3,
 };
 
 export const TARGET_TYPE_REVERSE: Record<number, TargetType> = {
   0: 'word',
   1: 'grammar',
   2: 'passage_comprehension',
+  3: 'speech_beta',
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -88,12 +91,17 @@ export type EventSource =
   | 'lesson_grammar'
   | 'lesson_fill_blank'
   | 'lesson_translation'
+  | 'lesson_dialogue'         // Dialogue comprehension
+  | 'lesson_sentence'         // Sentence building (drag/build)
+  | 'lesson_listening'        // Listening with quiz
   // Story context (low confidence for vocab)
   | 'story_exposure'          // Passive listening/reading
   | 'story_mcq_vocab'         // Explicit vocab test in story
   | 'story_mcq_comprehension' // Comprehension question
   // AI Tutor
-  | 'tutor_lesson';
+  | 'tutor_lesson'
+  // Beta features (tracked separately, doesn't dilute main metrics)
+  | 'speech_practice';        // Speech recognition (beta)
 
 // ═══════════════════════════════════════════════════════════════════════════
 // UNIFIED STRENGTH EVENT (Public API)
@@ -136,6 +144,7 @@ export const M = {
   TT: 16,                   // tutor
   ST: 32,                   // story
   EX: 64,                   // exposure (passive)
+  SP: 128,                  // speech (beta)
 } as const;
 
 /** Map EventSource to mode flag */
@@ -147,10 +156,14 @@ export const SOURCE_TO_MODE: Record<EventSource, number> = {
   lesson_grammar: M.LS,
   lesson_fill_blank: M.LS,
   lesson_translation: M.LS,
+  lesson_dialogue: M.LS,
+  lesson_sentence: M.LS,
+  lesson_listening: M.LS | M.MC,
   story_exposure: M.ST | M.EX,
   story_mcq_vocab: M.ST | M.MC,
   story_mcq_comprehension: M.ST | M.MC,
   tutor_lesson: M.TT,
+  speech_practice: M.SP,
 };
 
 // ═══════════════════════════════════════════════════════════════════════════

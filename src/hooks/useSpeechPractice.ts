@@ -65,6 +65,9 @@ export interface SpeechResult {
   /** Feedback message to show user */
   feedback: string;
   
+  /** Feedback key for analytics (e.g., 'tone1_slope', 'good', 'no_voice') */
+  feedbackKey: string;
+  
   /** Index of worst syllable (for highlighting) */
   worstSyllableIndex: number;
 }
@@ -280,6 +283,7 @@ export function useSpeechPractice(options: UseSpeechPracticeOptions): UseSpeechP
         expectedTones: scoringResult.expectedTones,
         detectedTones: scoringResult.detectedTones,
         feedback: scoringResult.feedbackMessage,
+        feedbackKey: scoringResult.feedbackKey,
         worstSyllableIndex: scoringResult.worstSyllableIndex,
       };
       
